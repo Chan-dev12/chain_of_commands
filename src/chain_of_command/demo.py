@@ -53,7 +53,7 @@ class DemoLLM:
         self.tokens_per_call = tokens_per_call
         self.calls: list[str] = []
 
-    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float = 0.2) -> LLMReply:
+    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float | None = None) -> LLMReply:
         self.calls.append(role)
         handler = getattr(self, f"_{role}", None)
         if handler is None:

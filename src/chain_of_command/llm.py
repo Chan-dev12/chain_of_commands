@@ -23,30 +23,48 @@ class LLMReply:
 
 
 class LLMClient(Protocol):
-    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float = 0.2) -> LLMReply: ...
+    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float | None = None) -> LLMReply: ...
+
+
+def completion_kwargs(*, model: str, system: str, user: str, temperature: float | None, max_tokens: int | None,
+                      extra_params: dict[str, Any] | None, max_retries: int, timeout: float) -> dict[str, Any]:
+    """Keyword arguments for one LiteLLM call. Sampling and length options are sent only when set, because
+    current Claude models reject sampling parameters with a 400 error."""
+    kw: dict[str, Any] = dict(extra_params or {})
+    kw.update(
+        model=model,
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+        num_retries=max_retries,
+        timeout=timeout,
+    )
+    if temperature is not None:
+        kw["temperature"] = temperature
+    if max_tokens:
+        kw["max_tokens"] = max_tokens
+    return kw
 
 
 class LiteLLMClient:
     """Calls any model LiteLLM supports. Install with `pip install chain-of-command[llm]`."""
 
-    def __init__(self, max_retries: int = 2, timeout: float = 120):
+    def __init__(self, max_retries: int = 2, timeout: float = 300, max_tokens: int | None = 16_000,
+                 extra_params: dict[str, Any] | None = None):
         try:
             import litellm  # noqa: F401
         except ImportError as e:  # pragma: no cover - depends on install
             raise RuntimeError("LiteLLM is not installed. Run: pip install 'chain-of-command[llm]'") from e
         self.max_retries = max_retries
         self.timeout = timeout
+        self.max_tokens = max_tokens
+        self.extra_params = dict(extra_params or {})
 
-    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float = 0.2) -> LLMReply:
+    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float | None = None) -> LLMReply:
         import litellm
 
-        resp = await litellm.acompletion(
-            model=model,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-            temperature=temperature,
-            num_retries=self.max_retries,
-            timeout=self.timeout,
-        )
+        resp = await litellm.acompletion(**completion_kwargs(
+            model=model, system=system, user=user, temperature=temperature, max_tokens=self.max_tokens,
+            extra_params=self.extra_params, max_retries=self.max_retries, timeout=self.timeout,
+        ))
         text = resp.choices[0].message.content or ""
         u = getattr(resp, "usage", None)
         try:
@@ -72,9 +90,11 @@ class ScriptedLLM:
         self.handlers = handlers
         self.tokens_per_call = tokens_per_call
         self.calls: list[tuple[str, str]] = []
+        self.temperatures: list[float | None] = []
 
-    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float = 0.2) -> LLMReply:
+    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float | None = None) -> LLMReply:
         self.calls.append((role, user))
+        self.temperatures.append(temperature)
         if role not in self.handlers:
             raise KeyError(f"ScriptedLLM has no handler for role {role!r}")
         out = self.handlers[role](system, user)
@@ -159,14 +179,14 @@ class Meter:
         if not final and time.monotonic() - self.started > self.max_seconds:
             raise BudgetExceeded(f"time budget exhausted ({self.max_seconds}s)")
 
-    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float = 0.2, final: bool = False) -> LLMReply:
+    async def complete(self, *, role: str, model: str, system: str, user: str, temperature: float | None = None, final: bool = False) -> LLMReply:
         self.check(final=final)
         reply = await self.client.complete(role=role, model=model, system=system, user=user, temperature=temperature)
         self.usage.add(reply.usage)
         self.by_role.setdefault(role, Usage()).add(reply.usage)
         return reply
 
-    async def json(self, *, role: str, model: str, system: str, user: str, temperature: float = 0.2, final: bool = False, retries: int = 1) -> Any:
+    async def json(self, *, role: str, model: str, system: str, user: str, temperature: float | None = None, final: bool = False, retries: int = 1) -> Any:
         """Call and parse JSON, retrying once with a reminder if the reply is not valid JSON."""
         last_err: Exception | None = None
         for attempt in range(retries + 1):

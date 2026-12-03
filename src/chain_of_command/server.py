@@ -19,6 +19,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp_types import ElicitRequest, ElicitRequestFormParams, InputRequiredResult
 from pydantic import BaseModel, Field
 
+from . import __version__
 from .config import Settings
 from .llm import LLMClient, LiteLLMClient
 from .models import ClaimStatus, Document, RunPhase
@@ -121,7 +122,7 @@ def _answers_from_responses(responses: dict[str, Any]) -> dict[str, str | None]:
 
 
 def build_server(orchestrator: Orchestrator) -> MCPServer:
-    mcp = MCPServer("chain-of-command", instructions=INSTRUCTIONS, version="0.1.0")
+    mcp = MCPServer("chain-of-command", instructions=INSTRUCTIONS, version=__version__)
     orch = orchestrator
 
     async def _progress(ctx: Context):
@@ -210,18 +211,21 @@ def build_server(orchestrator: Orchestrator) -> MCPServer:
     return mcp
 
 
-def make_llm(name: str | None = None) -> LLMClient:
+def make_llm(name: str | None = None, settings: Settings | None = None) -> LLMClient:
     name = name or os.environ.get("COC_LLM", "litellm")
     if name == "demo":
         from .demo import DemoLLM
 
         return DemoLLM()
-    return LiteLLMClient()
+    if name != "litellm":
+        raise ValueError(f"unknown llm {name!r}: use 'litellm' or 'demo'")
+    models = (settings or Settings()).models
+    return LiteLLMClient(max_tokens=models.max_tokens, extra_params=models.extra_params)
 
 
 def main(config: str | None = None, llm: str | None = None) -> None:
     settings = Settings.load(config)
-    orch = Orchestrator(make_llm(llm), settings, RunStore(settings.db_path))
+    orch = Orchestrator(make_llm(llm, settings), settings, RunStore(settings.db_path))
     build_server(orch).run("stdio")
 
 

@@ -60,8 +60,11 @@ async def _model_check(items: list[dict], meter: Meter, settings: Settings) -> d
     out: dict[str, tuple[bool, str]] = {}
     for i in range(0, len(items), BATCH):
         chunk = items[i : i + BATCH]
-        raw = await meter.json(role="evidence_reviewer", model=settings.models.reviewer, system=EVIDENCE_SYSTEM,
-                               user=evidence_user(chunk), temperature=0.0)
+        try:
+            raw = await meter.json(role="evidence_reviewer", model=settings.models.reviewer, system=EVIDENCE_SYSTEM,
+                                   user=evidence_user(chunk), temperature=settings.models.sampling(0.0))
+        except ValueError:  # unreadable reply: nothing in this batch is approved (fail closed)
+            raw = None
         verdicts = raw.get("verdicts", []) if isinstance(raw, dict) else []
         for v in verdicts:
             if isinstance(v, dict) and "id" in v:
@@ -117,8 +120,11 @@ async def consistency_review(ledger: ClaimLedger, meter: Meter, settings: Settin
     claims = ledger.supported()
     if not settings.features.reviewers or not settings.features.consistency_review or len(claims) < 2:
         return []
-    raw = await meter.json(role="consistency_reviewer", model=settings.models.reviewer, system=CONSISTENCY_SYSTEM,
-                           user=consistency_user(claims), temperature=0.0)
+    try:
+        raw = await meter.json(role="consistency_reviewer", model=settings.models.reviewer, system=CONSISTENCY_SYSTEM,
+                               user=consistency_user(claims), temperature=settings.models.sampling(0.0))
+    except ValueError:  # unreadable reply: no contradictions can be reported this round
+        return []
     ids = {c.id for c in claims}
     found: list[Contradiction] = []
     for item in (raw.get("contradictions", []) if isinstance(raw, dict) else []):
@@ -134,9 +140,12 @@ async def scope_review(task: str, plan: Plan, ledger: ClaimLedger, meter: Meter,
     """Return {requirement_id: what is missing} for uncovered requirements."""
     if not settings.features.reviewers or not settings.features.scope_review or not plan.requirements:
         return {}
-    raw = await meter.json(role="scope_reviewer", model=settings.models.reviewer, system=SCOPE_SYSTEM,
-                           user=scope_user(task, plan, ledger.supported()), temperature=0.0)
     req_ids = {r.id for r in plan.requirements}
+    try:
+        raw = await meter.json(role="scope_reviewer", model=settings.models.reviewer, system=SCOPE_SYSTEM,
+                               user=scope_user(task, plan, ledger.supported()), temperature=settings.models.sampling(0.0))
+    except ValueError:  # unreadable reply: coverage is unconfirmed (fail closed)
+        return {rid: "scope reviewer gave no readable reply" for rid in req_ids}
     missing: dict[str, str] = {}
     reported: set[str] = set()
     for item in (raw.get("coverage", []) if isinstance(raw, dict) else []):

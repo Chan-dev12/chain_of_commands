@@ -82,14 +82,14 @@ def render(records: list[RunRecord], title: str = "Chain of Command evaluation",
 def write_report(records: list[RunRecord], out_dir: str | Path, **kw) -> Path:
     p = Path(out_dir) / "report.md"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(render(records, **kw))
+    p.write_text(render(records, **kw), encoding="utf-8")
     return p
 
 
 def load_records(path: str | Path) -> list[RunRecord]:
     import json
 
-    return [RunRecord(**json.loads(line)) for line in Path(path).read_text().splitlines() if line.strip()]
+    return [RunRecord(**json.loads(line)) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 __all__ = ["summarize", "render", "write_report", "load_records", "asdict"]

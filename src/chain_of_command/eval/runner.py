@@ -54,7 +54,7 @@ Reply with JSON only: {"best": <index>}"""
 
 def load_tasks(path: str | Path | None = None) -> list[dict]:
     p = Path(path) if path else TASKS_FILE
-    return [json.loads(line) for line in p.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def _merge(base: dict, over: dict) -> dict:
@@ -71,8 +71,9 @@ def arm_settings(base: Settings, arm: str) -> Settings:
     data = _merge(base.model_dump(), over)
     if data["models"].get("reviewer") == "__worker__":
         data["models"]["reviewer"] = data["models"]["worker"]
-    if arm in SAMPLED:
-        data["models"]["temperature"] = max(0.7, base.models.temperature)  # diversity between samples
+    if arm in SAMPLED and base.models.temperature is not None:
+        # diversity between samples; without sampling parameters the provider default (usually 1.0) applies
+        data["models"]["temperature"] = max(0.7, base.models.temperature)
     return Settings.model_validate(data)
 
 
@@ -182,7 +183,8 @@ class EvalRunner:
             meter = Meter(self.llm, 10**9, 10**9)
             body = "\n".join(f'<data kind="candidate" index="{i}">\n{s.result.answer if s.result else ""}\n</data>' for i, s in enumerate(samples))
             raw = await meter.json(role="selector", model=self.settings.models.worker, system=SELECTOR_SYSTEM,
-                                   user=f"TASK:\n<data kind=\"task\">\n{task['task']}\n</data>\n\nCANDIDATES:\n{body}", temperature=0.0)
+                                   user=f"TASK:\n<data kind=\"task\">\n{task['task']}\n</data>\n\nCANDIDATES:\n{body}",
+                                   temperature=self.settings.models.sampling(0.0))
             best = int(raw.get("best", 0)) if isinstance(raw, dict) and str(raw.get("best", "0")).isdigit() else 0
             best = best if 0 <= best < n else 0
             extra_tokens, extra_cost, extra_calls = meter.usage.total_tokens, meter.usage.cost_usd, meter.usage.calls
@@ -226,7 +228,7 @@ def save_records(records: list[RunRecord], out_dir: str | Path) -> Path:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     p = out / "runs.jsonl"
-    p.write_text("\n".join(json.dumps(asdict(r)) for r in records) + "\n")
+    p.write_text("\n".join(json.dumps(asdict(r)) for r in records) + "\n", encoding="utf-8")
     return p
 
 

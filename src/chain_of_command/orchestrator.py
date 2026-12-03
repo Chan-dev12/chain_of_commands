@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from pydantic import BaseModel, Field
 
 from .agents import assemble, consistency_review, evidence_review, make_plan, run_worker, scope_review
+from .agents.worker import WorkerOutput
 from .bus import MessageBus
 from .config import Settings
 from .evidence import EvidenceStore, normalize
@@ -166,12 +167,28 @@ class Orchestrator:
                 withdrawn = ledger.withdraw_author(n)  # a rerun replaces the worker's unverified claims
                 if withdrawn:
                     self.store.log(st.run_id, "withdrawn", n, claim_ids=withdrawn)
-            outputs = await asyncio.gather(*[
+            results = await asyncio.gather(*[
                 run_worker(task=st.task, subtask=subtasks[n], teammates=[m for m in names if m != n], evidence=evidence,
                            ledger=ledger, feedback=st.feedback.get(n, []), inbox=bus.render_inbox(n),
                            revision=st.round, meter=meter, settings=cfg)
                 for n in active
-            ])
+            ], return_exceptions=True)
+            # One worker's failure must not throw away its teammates' finished (and paid-for) work.
+            outputs: list[WorkerOutput] = []
+            budget_exc: BudgetExceeded | None = None
+            crashes: list[Exception] = []
+            for n, res in zip(active, results):
+                if isinstance(res, BudgetExceeded):
+                    budget_exc = budget_exc or res
+                elif isinstance(res, Exception):
+                    crashes.append(res)
+                    outputs.append(WorkerOutput(subtask_id=n, error=f"{type(res).__name__}: {res}"))
+                elif isinstance(res, BaseException):
+                    raise res
+                else:
+                    outputs.append(res)
+            if crashes and len(crashes) == len(active):
+                raise crashes[0]  # every worker failed (bad key, unknown model...): fail the run visibly
             st.feedback = {}
             st.rerun = []
 
@@ -198,6 +215,9 @@ class Orchestrator:
                 self.store.log(st.run_id, "worker_output", out.subtask_id, round=st.round,
                                claims=[c.model_dump() for c in out.claims], questions=[q.model_dump() for q in out.questions],
                                notes=out.notes)
+
+            if budget_exc is not None:  # keep what was produced (it becomes "unverified"), then stop
+                raise budget_exc
 
             await report(f"Round {st.round}: reviewing {len(new_ids)} claim(s)", min(0.85, 0.25 + 0.2 * st.round))
             verdicts = await evidence_review(new_ids, ledger, evidence, meter, cfg)

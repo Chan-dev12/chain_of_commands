@@ -5,3 +5,5 @@ __pycache__/
 eval_results/
 config.yaml
 .pytest_cache/
+.venv/
+venv/

@@ -3,18 +3,22 @@
 # (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, AWS_* for bedrock/...).
 
 models:
-  commander: anthropic/claude-sonnet-4-6
-  worker: anthropic/claude-sonnet-4-6
+  commander: anthropic/claude-sonnet-5-5   # anthropic/claude-opus-5-5 plans better, at about twice the price
+  worker: anthropic/claude-sonnet-5-5
   reviewer: openai/gpt-5-mini        # a different model family from the workers (self-preference bias)
-  assembler: anthropic/claude-sonnet-4-6
+  assembler: anthropic/claude-sonnet-5-5
   judge: gemini/gemini-2.5-pro       # evaluation only; must differ from every system under test
-  temperature: 0.2
+  # temperature: leave unset. Current Claude models reject sampling parameters (HTTP 400), so none are sent.
+  # Set a number only when every model above accepts it, e.g. the local models below.
+  max_tokens: 16000                  # output cap per call; thinking tokens count against it
+  extra_params: {}                   # passed unchanged to every LiteLLM call (provider-specific options)
 
   # David-vs-Goliath arm: a team of small local models (run `ollama pull qwen3:8b` first)
   # commander: ollama/qwen3:8b
   # worker: ollama/qwen3:8b
   # reviewer: ollama/llama3.1:8b
   # assembler: ollama/qwen3:8b
+  # temperature: 0.2
 
 budget:
   max_tokens_per_run: 200000

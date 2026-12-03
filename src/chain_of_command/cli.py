@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__
 from .config import Settings
 from .models import Document, RunPhase
 from .orchestrator import Orchestrator
@@ -22,10 +23,10 @@ DEMO_DOCS = [
 ]
 
 
-def _llm(name: str):
+def _llm(name: str, settings: Settings):
     from .server import make_llm
 
-    return make_llm(name)
+    return make_llm(name, settings)
 
 
 async def _interactive(orch: Orchestrator, task: str, docs: list[Document], auto_answer: str | None = None) -> None:
@@ -67,6 +68,7 @@ async def _interactive(orch: Orchestrator, task: str, docs: list[Document], auto
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="coc", description="Chain of Command: a reviewed multi-agent team as an MCP server")
     ap.add_argument("--config", help="YAML settings file (or set COC_CONFIG)")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("serve", help="run the MCP server over stdio")
@@ -105,15 +107,16 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Task: {DEMO_TASK}\nDocuments: {', '.join(d.title for d in DEMO_DOCS)}\n")
         asyncio.run(_interactive(orch, DEMO_TASK, DEMO_DOCS, auto_answer=args.answer))
     elif args.cmd == "run":
-        docs = [Document(id=Path(p).stem, title=Path(p).name, text=Path(p).read_text(errors="replace")) for p in args.doc]
-        orch = Orchestrator(_llm(args.llm), settings, RunStore(settings.db_path))
+        docs = [Document(id=Path(p).stem, title=Path(p).name, text=Path(p).read_text(encoding="utf-8", errors="replace"))
+                for p in args.doc]
+        orch = Orchestrator(_llm(args.llm, settings), settings, RunStore(settings.db_path))
         asyncio.run(_interactive(orch, args.task, docs))
     elif args.cmd == "eval":
         from .eval.report import write_report
         from .eval.runner import run_eval, save_records
 
         arms = [a.strip() for a in args.arms.split(",") if a.strip()]
-        records = run_eval(_llm(args.llm), settings, arms, args.seeds, args.tasks, use_judge=not args.no_judge)
+        records = run_eval(_llm(args.llm, settings), settings, arms, args.seeds, args.tasks, use_judge=not args.no_judge)
         save_records(records, args.out)
         note = "Generated with the offline demo model: numbers show the harness works, not real model behaviour." if args.llm == "demo" else ""
         p = write_report(records, args.out, note=note)

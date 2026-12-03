@@ -34,12 +34,13 @@ Requires Python 3.11+.
 ```bash
 pip install -e ".[llm,dev]"
 coc demo                  # offline demo with a rule-based fake model, no API key needed
-pytest                    # 26 tests, all offline
+pytest                    # 33 tests, all offline
 ```
 
 ## Use it from Claude Desktop
 
-1. Copy `config.example.yaml` to `config.yaml` and choose your models. Any provider LiteLLM supports works, including Bedrock and local Ollama.
+1. Copy `config.example.yaml` to `config.yaml` and choose your models. Any provider LiteLLM supports works, including Bedrock and local Ollama. The defaults are Claude Sonnet 5.5 for the team and a different model family for the reviewers.
+   Current Claude models reject sampling parameters, so `temperature` is unset by default and never sent. Set it only when all your models accept it (for example local Ollama models).
 2. Add the server to Claude Desktop's config. See `examples/claude_desktop_config.json`.
 3. Ask Claude for something substantial and give it the source text, for example: *"Use chain-of-command to compare these two vendor fact sheets for our ops team…"*
 
@@ -105,7 +106,7 @@ src/chain_of_command/
   store.py           SQLite run state + event log (audit trail)
   demo.py            offline rule-based model
   eval/              runner (arms, compute matching, simulated caller), metrics, report, tasks
-tests/               26 offline tests
+tests/               33 offline tests
 ```
 
 ## Security notes

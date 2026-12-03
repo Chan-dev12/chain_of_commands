@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chain-of-command"
-version = "0.1.0"
+version = "0.2.0"
 description = "A multi-agent team exposed as an MCP server, where every factual claim is backed by evidence or flagged."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,4 +30,5 @@ chain_of_command = ["eval/tasks/*.jsonl"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]

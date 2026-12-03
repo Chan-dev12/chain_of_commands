@@ -53,7 +53,11 @@ async def score_claims(claims: list[Claim], documents: list[Document], judge: Me
                 to_judge.append({"id": c.id, "claim": c.text, "evidence": [s.quote for s in c.sources]})
     if to_judge and judge is not None:
         payload = "\n".join(f'<data kind="claim_check" id="{i["id"]}">\n{json.dumps(i)}\n</data>' for i in to_judge)
-        raw = await judge.json(role="judge", model=settings.models.judge, system=JUDGE_SYSTEM, user=payload, temperature=0.0)
+        try:
+            raw = await judge.json(role="judge", model=settings.models.judge, system=JUDGE_SYSTEM, user=payload,
+                                   temperature=settings.models.sampling(0.0))
+        except ValueError:  # unreadable judge reply: nothing counts as verified (fail closed)
+            raw = None
         got = {str(v.get("id")): bool(v.get("supported")) for v in (raw.get("verdicts", []) if isinstance(raw, dict) else []) if isinstance(v, dict)}
         for i in to_judge:
             ok[i["id"]] = got.get(i["id"], False)

@@ -4,20 +4,33 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field
 
 
 class ModelConfig(BaseModel):
-    """LiteLLM model names, e.g. "anthropic/claude-sonnet-4-6", "openai/gpt-5-mini", "ollama/qwen3:8b"."""
+    """LiteLLM model names, e.g. "anthropic/claude-sonnet-5-5", "openai/gpt-5-mini", "ollama/qwen3:8b"."""
 
-    commander: str = "anthropic/claude-sonnet-4-6"
-    worker: str = "anthropic/claude-sonnet-4-6"
+    commander: str = "anthropic/claude-sonnet-5-5"
+    worker: str = "anthropic/claude-sonnet-5-5"
     reviewer: str = "openai/gpt-5-mini"  # different family from workers by default (self-preference bias)
-    assembler: str = "anthropic/claude-sonnet-4-6"
+    assembler: str = "anthropic/claude-sonnet-5-5"
     judge: str = "gemini/gemini-2.5-pro"  # evaluation only; must differ from every system under test
-    temperature: float = 0.2
+    temperature: float | None = Field(
+        None,
+        description="Sampling temperature. None = never send sampling parameters (current Claude models reject "
+        "them). Set a number only for providers that accept it, e.g. local Ollama models.",
+    )
+    max_tokens: int | None = Field(16_000, description="Output cap per call (thinking tokens count against it)")
+    extra_params: dict[str, Any] = Field(
+        default_factory=dict, description="Passed unchanged to every LiteLLM call (provider-specific options)"
+    )
+
+    def sampling(self, value: float) -> float | None:
+        """The temperature to send for a call that wants `value`: None when sampling parameters are switched off."""
+        return None if self.temperature is None else value
 
 
 class BudgetConfig(BaseModel):
@@ -55,5 +68,5 @@ class Settings(BaseModel):
         path = path or os.environ.get("COC_CONFIG")
         if not path:
             return cls()
-        data = yaml.safe_load(Path(path).read_text()) or {}
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         return cls.model_validate(data)
